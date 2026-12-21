@@ -4,6 +4,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
+const fs = require('fs');
 const path = require('path');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./utils/errorHandler');
@@ -23,7 +24,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 const FRONTEND_ORIGIN = process.env.NODE_ENV === 'production'
-  ? 'https://ondrivo.onrender.com/'
+  ? 'https://ondrivo.onrender.com'
   : 'http://localhost:5173';
 
 app.set('trust proxy', 1);
@@ -37,6 +38,11 @@ app.use(express.json());
 app.use(cookieParser());
 
 // ─── STATIC FILES ───
+const clientDistPath = path.resolve(__dirname, '../client/dist/client');
+const serverEntryPath = path.resolve(__dirname, '../client/dist/server/entry-server.js');
+
+app.use(express.static(clientDistPath, { index: false }));
+
 app.use('/uploads', (req, res, next) => {
   res.header('Access-Control-Allow-Origin', FRONTEND_ORIGIN);
   res.header('Access-Control-Allow-Credentials', 'true');
@@ -68,11 +74,29 @@ app.get('/api/health', (req, res) => {
 // ─── PROTECTED ROUTES ───
 app.use('/api/dashboard', dashboardRoutes);
 
-// ─── CLIENT-SIDE ROUTING CATCH-ALL ───
-app.use((req, res, next) => {
-  if (req.path.startsWith('/api')) return next();
-  if (req.path.startsWith('/uploads')) return next();
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+// ─── SSR CATCH-ALL ROUTE ───
+app.use(async (req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+    return next();
+  }
+
+  try {
+    const template = fs.readFileSync(path.join(clientDistPath, 'index.html'), 'utf-8');
+    const { render } = await import(serverEntryPath);
+    const { html, helmet } = render(req.originalUrl);
+
+    const headTags = helmet
+      ? `${helmet.title?.toString() || ''}${helmet.meta?.toString() || ''}${helmet.link?.toString() || ''}`
+      : '';
+
+    const finalHtml = template
+      .replace('</head>', `${headTags}</head>`)
+      .replace('<div id="root"></div>', `<div id="root">${html}</div>`);
+
+    res.status(200).set({ 'Content-Type': 'text/html' }).end(finalHtml);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ─── 404 FOR UNMATCHED API ROUTES ───
