@@ -49,7 +49,7 @@ app.use('/uploads', (req, res, next) => {
   next();
 }, express.static(path.join(__dirname, 'uploads')));
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 // ─── PUBLIC ROUTES ───
 app.use('/api', authRoutes);
@@ -95,8 +95,9 @@ app.use(async (req, res, next) => {
 
     res.status(200).set({ 'Content-Type': 'text/html' }).end(finalHtml);
   } catch (err) {
-    next(err);
-  }
+  console.error('SSR Render Error:', err);
+  next(err);
+}
 });
 
 // ─── 404 FOR UNMATCHED API ROUTES ───
